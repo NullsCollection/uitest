@@ -27,7 +27,8 @@ afterAll(async () => {
 
 /** Run steps (or a config flow) and return the report without the one-off "started the app" line. */
 async function run(stepsOrFlow: Step[] | string, extra: { role?: string; timeout?: number } = {}) {
-  const flow = typeof stepsOrFlow === "string" ? { name: stepsOrFlow, ...flowFromConfig(project, stepsOrFlow) } : { steps: stepsOrFlow };
+  const flow: { steps: Step[]; name?: string; role?: string; motion?: boolean; relogin?: boolean } =
+    typeof stepsOrFlow === "string" ? { name: stepsOrFlow, ...flowFromConfig(project, stepsOrFlow) } : { steps: stepsOrFlow };
   const result = await runFlow(project, { ...flow, role: extra.role ?? flow.role ?? "guest", timeout: extra.timeout ?? 1500 });
   const report = formatFlowReport(result, project.root)
     .split("\n")
@@ -35,8 +36,6 @@ async function run(stepsOrFlow: Step[] | string, extra: { role?: string; timeout
     .join("\n");
   return { result, report };
 }
-
-const T = (o: Record<string, unknown>) => o as never;
 
 describe("flows from the config", () => {
   it("a passing flow is one line plus where it ended", async () => {
@@ -229,7 +228,7 @@ describe("helpers", () => {
   });
 
   it("bad step input reads like a config error, 1-based", () => {
-    const r = z.array(stepSchema).safeParse(T([{ action: "goto", url: "/" }, { action: "click", target: {} }, { action: "jump" }]), { reportInput: true });
+    const r = z.array(stepSchema).safeParse([{ action: "goto", url: "/" }, { action: "click", target: {} }, { action: "jump" }], { reportInput: true });
     expect(stepErrors(r.error!)).toBe(
       "step 2 target: needs one of role, label, testId, text, placeholder, css; step 3: unknown action \"jump\" (expected goto, back, forward, storage, click, fill, select, press, scroll, expect, wait, fn)",
     );

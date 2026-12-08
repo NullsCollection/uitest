@@ -449,12 +449,12 @@ describe("the starter config doesn't get in the project's way", () => {
     const dir = tempTree({ "package.json": pkg({ next: "16.0.0" }), "app/page.tsx": page, "app/login/page.tsx": page });
     await init(dir, { mode: "personal" });
     const { config } = await resolveProject({ cwd: dir });
-    expect(config.app.type).toBe("next");
+    expect(config.app?.type).toBe("next");
     expect(readFileSync(join(dir, "uitest.config.ts"), "utf8")).toContain("// roles: {");
   });
 
   it("a config that uses defineConfig keeps working", async () => {
     const dir = tempTree({ "uitest.config.ts": cfg('{ app: { type: "static", port: 4999 } }') });
-    expect((await resolveProject({ cwd: dir })).config.app.port).toBe(4999);
+    expect((await resolveProject({ cwd: dir })).config.app?.port).toBe(4999);
   });
 });

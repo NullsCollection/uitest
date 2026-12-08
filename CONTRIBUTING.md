@@ -28,7 +28,7 @@ Your client runs the built `dist/`, not `src/`. After a change, run `pnpm build`
 ```sh
 pnpm build      # compile src/ to dist/
 pnpm dev        # build in watch mode
-pnpm typecheck  # types only
+pnpm typecheck  # types only, src and tests
 pnpm test       # all tests (about 4 minutes, needs Chromium)
 ```
 
