@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dynamic · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Dynamic page</h1>
+    <!-- Three things that change on every load. Each needs its own fix to screenshot the same twice. -->
+    <!-- 1. The time: fixed by stable.clock. -->
+    <p>Now: <span data-testid="now"></span></p>
+    <!-- 2. Random data: fixed by stable.seed. -->
+    <p>Lucky number: <span data-testid="lucky"></span></p>
+    <div data-testid="bars" style="display: flex; gap: 4px; align-items: flex-end; height: 120px"></div>
+    <!-- 3. A live ticker off the page's own timer, which nothing can pin down: needs stable.mask. -->
+    <p>Uptime: <span class="ticker" data-testid="ticker" style="display: inline-block; width: 160px"></span></p>
+  </main>
+  <script>
+    const el = (id) => document.querySelector(`[data-testid="${id}"]`);
+    const showTime = () => (el("now").textContent = new Date().toISOString());
+    showTime();
+    setInterval(showTime, 50);
+
+    el("lucky").textContent = String(Math.floor(Math.random() * 1_000_000));
+    for (let i = 0; i < 12; i++) {
+      const bar = document.createElement("div");
+      bar.style.cssText = `width: 20px; background: #345; height: ${10 + Math.floor(Math.random() * 110)}px`;
+      el("bars").appendChild(bar);
+    }
+
+    const tick = () => {
+      el("ticker").textContent = `${performance.now().toFixed(3)} ms`;
+      requestAnimationFrame(tick);
+    };
+    tick();
+  </script>
+</body>
+</html>

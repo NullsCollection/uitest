@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Welcome</h1>
+    <p>Your plan: <strong data-testid="plan"></strong></p>
+  </main>
+  <script>
+    document.querySelector("[data-testid=plan]").textContent = new URLSearchParams(location.search).get("plan") || "none";
+  </script>
+</body>
+</html>

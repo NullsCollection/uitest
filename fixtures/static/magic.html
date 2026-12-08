@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magic link · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Log in by URL, with no form: /magic?token=correct-token-1234. The token stays in the address bar.
+    const token = new URLSearchParams(location.search).get("token");
+    if (token === "correct-token-1234") {
+      localStorage.setItem("session", JSON.stringify({ user: "magic@example.com", expires: Date.now() + 60 * 60 * 1000 }));
+    }
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Magic link</h1>
+    <p><a href="/dashboard">Dashboard</a></p>
+  </main>
+</body>
+</html>

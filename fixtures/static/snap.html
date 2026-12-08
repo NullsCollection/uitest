@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snap · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* The page snaps to the top of a section, so a scroll rarely ends where it was sent. */
+    html { scroll-snap-type: y mandatory; }
+    section { height: 400px; scroll-snap-align: start; }
+  </style>
+</head>
+<body>
+  <main>
+    <section><h1>Snap page</h1></section>
+    <section><h2>Two</h2></section>
+    <section><h2>Three</h2></section>
+    <section><h2>Four</h2></section>
+    <section><h2>Five</h2></section>
+    <section><h2>Six</h2></section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bugs · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .faint { color: #c8c8c8; background: #fff; }
+    .wide { width: 1600px; height: 20px; background: #eee; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Planted bugs</h1>
+    <!-- network: 404 -->
+    <img src="/missing.png" alt="Missing picture">
+    <!-- a11y critical: image-alt -->
+    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/%3E">
+    <!-- a11y critical: button-name -->
+    <button type="button"></button>
+    <!-- a11y serious: color-contrast -->
+    <p class="faint">Hard to read text</p>
+    <!-- layout: sideways scroll on every viewport -->
+    <div class="wide"></div>
+  </main>
+  <script>
+    console.error("Planted console error");
+    // network: connection refused
+    fetch("http://127.0.0.1:59999/unreachable").catch(() => {});
+  </script>
+  <script>
+    throw new Error("Planted uncaught error");
+  </script>
+</body>
+</html>

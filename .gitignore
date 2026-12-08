@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# uitest's own runtime output (when testing against fixtures)
+.uitest/
+test-results/
+playwright-report/
+.next/
+
+# Specs and test apps made by test/save.test.ts
+fixtures/static/tests/
+test/.tmp-work/

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Long · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Long page</h1>
+    <div style="height: 3000px"></div>
+    <h2>Bottom of the page</h2>
+    <!-- Works a moment after the click, like a real "scroll to top on nav". -->
+    <button type="button" onclick="setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 200)">Back to top</button>
+    <!-- Planted: does nothing. -->
+    <button type="button">Broken back to top</button>
+    <div data-testid="box" tabindex="0" style="height: 100px; overflow: auto">
+      <div style="height: 800px">Box start</div>
+      <p>Box end</p>
+    </div>
+  </main>
+</body>
+</html>

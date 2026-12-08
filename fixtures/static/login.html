@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Log in</h1>
+    <!-- Fake login for the login_as tests: the "session" is a localStorage item with an expiry. -->
+    <form id="login">
+      <p><label>Email <input name="email" type="email" required></label></p>
+      <p><label>Password <input name="password" type="password" required></label></p>
+      <p><button type="submit">Sign in</button></p>
+      <p role="alert" id="error" hidden></p>
+    </form>
+  </main>
+  <script>
+    document.getElementById("login").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const form = e.target;
+      if (form.password.value !== "correct-horse") {
+        const err = document.getElementById("error");
+        err.textContent = "Wrong email or password";
+        err.hidden = false;
+        return;
+      }
+      const session = { user: form.email.value, expires: Date.now() + 60 * 60 * 1000 };
+      localStorage.setItem("session", JSON.stringify(session));
+      location.href = new URLSearchParams(location.search).get("next") || "/dashboard";
+    });
+  </script>
+</body>
+</html>

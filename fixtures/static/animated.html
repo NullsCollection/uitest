@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Animated · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+    .spinner { width: 60px; height: 60px; background: linear-gradient(90deg, #e33, #33e); animation: spin 1.3s linear infinite; }
+    .fade { animation: fade 2s ease-in 0.5s both; }
+    .slide { width: 40px; height: 40px; background: #3a3; transition: transform 3s ease; }
+    .slide.moved { transform: translateX(300px); }
+    .waapi { width: 40px; height: 40px; background: #a3a; }
+    input { font-size: 18px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 class="fade">Animated</h1>
+    <div class="spinner"></div>
+    <div class="slide" id="slide"></div>
+    <div class="waapi" id="waapi"></div>
+    <input id="field" aria-label="Caret test" value="caret blinks here" autofocus>
+  </main>
+  <script>
+    requestAnimationFrame(() => document.getElementById("slide").classList.add("moved"));
+    document.getElementById("waapi").animate(
+      [{ transform: "translateX(0)" }, { transform: "translateX(250px)" }],
+      { duration: 4000, fill: "forwards" },
+    );
+  </script>
+</body>
+</html>

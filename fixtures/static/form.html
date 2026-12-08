@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign up</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .stack { position: relative; display: inline-block; }
+    .cover { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.01); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sign up</h1>
+    <form id="signup">
+      <p><label>Email <input name="email" type="email" required></label></p>
+      <p><label>Password <input name="password" type="password" required minlength="8"></label></p>
+      <p><label>Plan
+        <select name="plan">
+          <option value="free">Free</option>
+          <option value="pro">Pro</option>
+        </select>
+      </label></p>
+      <p><label><input type="checkbox" name="terms"> I agree to the terms</label></p>
+      <p>
+        <button type="submit" id="create" disabled>Create account</button>
+        <button type="button">Cancel</button>
+      </p>
+    </form>
+    <p data-testid="status">Fill in the form</p>
+    <p>
+      <button type="button" disabled>Delete account</button>
+      <span class="stack"><button type="button">Covered</button><span class="cover"></span></span>
+    </p>
+  </main>
+  <script>
+    const form = document.getElementById("signup");
+    const create = document.getElementById("create");
+    const sync = () => { create.disabled = !(form.checkValidity() && form.terms.checked); };
+    form.addEventListener("input", sync);
+    form.addEventListener("change", sync);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      document.querySelector("[data-testid=status]").textContent = "Creating your account…";
+      setTimeout(() => { location.href = "/welcome?plan=" + form.plan.value; }, 300);
+    });
+  </script>
+</body>
+</html>

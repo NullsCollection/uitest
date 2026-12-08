@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inner overflow · Static fixture</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    .shell { display: flex; height: 100vh; }
+    nav { width: 256px; flex: none; background: #eee; }
+    /* An app shell: the page never scrolls, main does. On a phone the sidebar leaves main 134px. */
+    main { flex: 1; min-width: 0; overflow: auto; padding: 0 8px; }
+    h1 { min-width: 400px; } /* planted: wider than main on mobile, so it's cut off */
+    /* Not a problem: a wide table in its own scroller is meant to scroll sideways. */
+    .table-scroll { height: 60vh; max-width: 100%; overflow: auto; }
+    table { width: 2000px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav>Sidebar</nav>
+    <main tabindex="0">
+      <h1>Dashboard heading</h1>
+      <div class="table-scroll" tabindex="0">
+        <table><tr><td>Wide table</td></tr></table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

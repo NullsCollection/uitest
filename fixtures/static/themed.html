@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Themed · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Live, unlike the rest: shows the motion setting at the moment a screenshot is taken. */
+    @media (prefers-reduced-motion: reduce) { .motion-now::after { content: "reduced"; } }
+    @media (prefers-reduced-motion: no-preference) { .motion-now::after { content: "full"; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Themed page</h1>
+    <!-- Like a real app: everything here is decided once, when the page loads. No URL switch. -->
+    <p>Theme: <span data-testid="theme"></span></p>
+    <p>Event: <span data-testid="event"></span></p>
+    <p>Motion: <span data-testid="motion"></span></p>
+    <p>Fade time: <span data-testid="fade-time"></span></p>
+    <p class="motion-now">Motion now: </p>
+    <div id="fade" style="transition: opacity 2s; background: #900; color: #fff; height: 40px">Fades</div>
+    <!-- Starts the 2s fade, so a screenshot can catch it part-way (run_steps with motion: true). -->
+    <button type="button" onclick="document.getElementById('fade').style.opacity = '0'">Fade out</button>
+    <a href="about.html">About</a>
+  </main>
+  <script>
+    const set = (id, text) => (document.querySelector(`[data-testid="${id}"]`).textContent = text);
+    set("theme", localStorage.getItem("theme") ?? "light");
+    document.title = `Themed (${localStorage.getItem("theme") ?? "light"})`;
+    set("event", sessionStorage.getItem("force_event") ?? "none");
+    set("motion", matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduced" : "full");
+    set("fade-time", getComputedStyle(document.getElementById("fade")).transitionDuration);
+  </script>
+</body>
+</html>

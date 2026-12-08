@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Off-screen · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { overflow-x: hidden; }
+    .lost { position: absolute; left: 110vw; top: 80px; width: 200px; }
+    .carousel { overflow: hidden; width: 200px; white-space: nowrap; }
+    .slide { display: inline-block; width: 200px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); left: -9999px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>An element is lost off the right edge</h1>
+    <p class="lost" id="lost">Nobody can see this</p>
+    <!-- Not bugs: carousel slides and screen-reader text are off-screen on purpose. -->
+    <div class="carousel"><div class="slide">one</div><div class="slide">two</div><div class="slide">three</div></div>
+    <span class="sr-only">Screen reader text</span>
+  </main>
+</body>
+</html>
