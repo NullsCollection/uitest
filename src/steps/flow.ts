@@ -8,6 +8,8 @@ import { envFor, whereToSet } from "../env.js";
 import { ensureLogin, LoginError, relogin } from "../auth/login.js";
 import { asksForLoginPage, isLoginPage, needsLogin, roleOf } from "../auth/roles.js";
 import { authStatePath } from "../auth/state.js";
+import { AFTER_CRASH, crashReason, isBrowserCrash } from "../browser/crash.js";
+import { browserPool } from "../browser/pool.js";
 import { carriedOver, projectSession } from "../browser/project-session.js";
 import { resolveViewport, type NamedViewport } from "../browser/viewports.js";
 import { collect } from "../check/collect.js";
@@ -144,7 +146,7 @@ export async function runFlow(project: ResolvedProject, opts: FlowOptions): Prom
   const source = opts.name ? `flow:${opts.name}` : "run_steps";
   const label = opts.name ? `flow-${opts.name}` : "steps";
   const notes: string[] = [];
-  for (const note of [motionNote(opts.steps, opts.motion), tokenNote(opts.steps)]) if (note) notes.push(note);
+  for (const note of [session.takeRestartNote(), motionNote(opts.steps, opts.motion), tokenNote(opts.steps)]) if (note) notes.push(note);
 
   const logStart = Date.now();
   const result: FlowResult = {
@@ -165,13 +167,16 @@ export async function runFlow(project: ResolvedProject, opts: FlowOptions): Prom
   const shoot = async (page: Page, animations: "allow" | "disabled") => {
     const dir = join(stateDir(project.root), "screenshots");
     mkdirSync(dir, { recursive: true });
-    result.screenshotPath = join(dir, `${slug(label)}-${viewport.name}${result.failed ? "-failed" : ""}.png`);
-    result.screenshot = await page.screenshot({ path: result.screenshotPath, animations }).catch(() => undefined);
+    const path = join(dir, `${slug(label)}-${viewport.name}${result.failed ? "-failed" : ""}.png`);
+    result.screenshot = await page.screenshot({ path, animations }).catch(() => undefined);
+    // No picture (the tab crashed): no path either, or the report points at an older file.
+    if (result.screenshot) result.screenshotPath = path;
   };
 
   // Logged in: no other load of this role meanwhile, starting from its newest cookies (apps that rotate refresh tokens).
   const asLoggedIn = <T,>(fn: () => Promise<T>) =>
     needsLogin(role) ? asRole(project.root, role.name, authStatePath(project.root, role.name), session.context, fn) : fn();
+  let thrown: Error | undefined;
   const traced = await asLoggedIn(() =>
     session.traced(
       label,
@@ -264,9 +269,22 @@ export async function runFlow(project: ResolvedProject, opts: FlowOptions): Prom
         err instanceof LoginError
           ? [`the saved login for ${role.name} stopped working, and logging in again failed:`, ...err.report.split("\n")]
           : [oneLine(err.message)];
+      thrown = err;
       return { value: result, tracePath: err.tracePath };
     });
   result.tracePath = traced.tracePath;
+
+  // A dead browser says nothing about the app: it's a crash, not a failed step. Never re-run the steps on our own
+  // (a form could get sent twice); drop the browser so the next call gets a new one.
+  const crashErr = result.failed && isBrowserCrash(result.failed.outcome.error) ? result.failed.outcome.error : thrown;
+  if (crashErr !== undefined && browserPool.handleCrash(session, crashErr)) {
+    const during = result.failed ? ` during step ${result.ran.indexOf(result.failed) + 1} (${describeStep(result.failed.entry.step)})` : "";
+    if (result.failed) {
+      stepLog.drop(result.ran.splice(result.ran.indexOf(result.failed)).map((x) => x.entry.id));
+      delete result.failed;
+    }
+    result.crashed = [`the browser crashed${during}: ${oneLine(crashReason(crashErr))}. ${AFTER_CRASH}`];
+  }
   result.ms = Date.now() - logStart;
 
   if (app.kind === "process") {

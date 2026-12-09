@@ -4,10 +4,16 @@ import { isHydration, oneLine, type Problem } from "./problems.js";
 /** Requests that are dev tooling noise, not the app's own traffic. */
 const IGNORE_URL = /\/__nextjs_|\/__vite_ping|\/_next\/webpack-hmr|\/@vite\/client/;
 
-function shortUrl(url: string, origin: string): string {
+/**
+ * Vite's live reload fetches a module again as `?t=<Date.now()>`. Same file, same failure: without this, the report
+ * listed it twice, once tagged with the one viewport that happened to re-fetch.
+ */
+const RELOAD_STAMP = /[?&]t=\d{13}(?=&|$)/;
+
+export function shortUrl(url: string, origin: string): string {
   try {
     const u = new URL(url);
-    const s = u.origin === origin ? u.pathname + u.search : url;
+    const s = u.origin === origin ? u.pathname + u.search.replace(RELOAD_STAMP, "").replace(/^&/, "?") : url;
     return s.length > 100 ? `${s.slice(0, 99)}…` : s;
   } catch {
     return url.slice(0, 100);

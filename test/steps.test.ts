@@ -402,6 +402,25 @@ describe("back, forward, storage and heading level", () => {
   });
 });
 
+describe("browser crash", () => {
+  it("is a crash, not a failed step: nothing re-runs, and the next call gets a working browser", async () => {
+    const { report, result } = await run([
+      { action: "goto", url: "/form.html" },
+      { action: "fn", run: async ({ page }) => void (await page.goto("chrome://crash").catch(() => {})) },
+      { action: "click", target: { role: "button", name: "Create account" } },
+      { action: "expect", target: { role: "heading", name: "Sign up" } },
+    ]);
+    expect(result.failed).toBeUndefined();
+    expect(report.split("\n")[0]).toMatch(/^steps · CRASHED after step 2 of 4 · /);
+    expect(report).toMatch(/✗ the browser crashed during step 3 \(click button "Create account"\): .+\. uitest closed it, and the next call starts a new one/);
+    expect(report).toContain("(2 more steps not run)");
+    expect(report).not.toContain("screenshot:"); // a dead tab can't be shot: no path to an old file
+
+    const again = await run([{ action: "goto", url: "/form.html" }, { action: "expect", target: { role: "heading", name: "Sign up" } }]);
+    expect(again.report.split("\n")[0]).toMatch(/^steps · OK · 2 steps/);
+  });
+});
+
 describe("next fixture", () => {
   it("a failed step on a page with an error overlay folds the overlay into the error", async () => {
     const next = await resolveProject({ cwd: resolve(import.meta.dirname, "..", "fixtures", "next") });

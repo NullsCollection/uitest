@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, firefox, webkit, type Browser, type BrowserContext, type BrowserType, type Page } from "playwright";
 import { log } from "../log.js";
+import { crashReason, isBrowserCrash } from "./crash.js";
 import { installCommand, installState } from "./install.js";
 import { installDeterminism } from "./settle.js";
 import { installStable, type StableContext } from "./stable.js";
@@ -56,6 +57,8 @@ export interface SessionOptions {
 export class Session {
   private queue: Promise<unknown> = Promise.resolve();
   private _page?: Page;
+  /** The pool replaced a crashed browser to make this session. Said once, by `takeRestartNote`. */
+  restartedAfter?: string;
 
   constructor(
     readonly key: string,
@@ -71,10 +74,25 @@ export class Session {
     return this.opts.role;
   }
 
-  /** The session's tab. Reused across calls so it behaves like one user; reopened if it was closed. */
+  /** The session's tab. Reused across calls so it behaves like one user; reopened if it was closed or crashed. */
   async page(): Promise<Page> {
-    if (!this._page || this._page.isClosed()) this._page = await this.context.newPage();
+    if (!this._page || this._page.isClosed()) {
+      const page = await this.context.newPage();
+      // A crashed tab stays open but answers nothing: the next call gets a new one.
+      page.once("crash", () => {
+        if (this._page === page) this._page = undefined;
+        void page.close().catch(() => {});
+      });
+      this._page = page;
+    }
     return this._page;
+  }
+
+  /** The report line when this session had to start a new browser, once. */
+  takeRestartNote(): string | undefined {
+    const why = this.restartedAfter;
+    this.restartedAfter = undefined;
+    return why && `the browser had crashed (${why}), so uitest started a new one. Tabs from earlier calls are gone`;
   }
 
   /** Run one operation at a time on this session (tracing chunks can't overlap). */
@@ -133,36 +151,85 @@ function pruneTraces(dir: string) {
 
 /** One shared browser per engine (+ headed/headless), many contexts. */
 export class BrowserPool {
-  private browsers = new Map<string, Promise<Browser>>();
+  /** `browser` is set as soon as the launch finishes, so `discard` can find it without waiting. */
+  private browsers = new Map<string, { launch: Promise<Browser>; browser?: Browser }>();
   private sessions = new Map<string, Promise<Session>>();
+  /** Browsers dropped after a crash. Their sessions are never reused, even before they leave the map. */
+  private broken = new WeakSet<Browser>();
 
   private browser(engine: Engine, watch: boolean): Promise<Browser> {
     const key = `${engine}|${watch ? "headed" : "headless"}`;
-    let p = this.browsers.get(key);
-    if (!p) {
-      const type = ENGINES[engine];
-      // Mid-install the executable can already be there while the rest is still unpacking.
-      const install = engine === "chromium" ? installState() : undefined;
-      if (install?.kind === "installing") return Promise.reject(new BrowserNotInstalledError(engine, install.startedAt));
-      if (!existsSync(type.executablePath())) return Promise.reject(new BrowserNotInstalledError(engine));
-      p = type.launch({ headless: !watch, slowMo: watch ? WATCH_SLOW_MO_MS : 0, ...(engine === "chromium" ? { args: STEADY_TEXT_ARGS } : {}) }).then((b) => {
-        b.on("disconnected", () => {
-          if (this.browsers.get(key) === p) this.browsers.delete(key);
-          for (const [k, s] of this.sessions) if (k.startsWith(`${key}|`)) this.sessions.delete(k);
-        });
+    const known = this.browsers.get(key);
+    if (known) return known.launch;
+    const type = ENGINES[engine];
+    // Mid-install the executable can already be there while the rest is still unpacking.
+    const install = engine === "chromium" ? installState() : undefined;
+    if (install?.kind === "installing") return Promise.reject(new BrowserNotInstalledError(engine, install.startedAt));
+    if (!existsSync(type.executablePath())) return Promise.reject(new BrowserNotInstalledError(engine));
+    const entry: { launch: Promise<Browser>; browser?: Browser } = {
+      launch: type.launch({ headless: !watch, slowMo: watch ? WATCH_SLOW_MO_MS : 0, ...(engine === "chromium" ? { args: STEADY_TEXT_ARGS } : {}) }).then((b) => {
+        entry.browser = b;
+        b.on("disconnected", () => this.discard(b));
         return b;
-      });
-      p.catch(() => this.browsers.delete(key));
-      this.browsers.set(key, p);
+      }),
+    };
+    entry.launch.catch(() => {
+      if (this.browsers.get(key) === entry) this.browsers.delete(key);
+    });
+    this.browsers.set(key, entry);
+    return entry.launch;
+  }
+
+  /**
+   * Stop using this browser: it crashed or went away. Its sessions go, it gets closed, and the next call launches a new
+   * one. Only this browser: a new one may already be up under the same key (two viewports crashing at once).
+   */
+  discard(browser: Browser | null | undefined): void {
+    if (!browser || this.broken.has(browser)) return;
+    this.broken.add(browser);
+    for (const [k, e] of this.browsers) if (e.browser === browser) this.browsers.delete(k);
+    for (const [k, p] of this.sessions) {
+      p.then(
+        (s) => {
+          if (s.context.browser() === browser && this.sessions.get(k) === p) this.sessions.delete(k);
+        },
+        () => {},
+      );
     }
-    return p;
+    void browser.close().catch(() => {});
+  }
+
+  /** `err` says the browser crashed? Then drop the session's browser (`discard`) and return true. */
+  handleCrash(session: Session, err: unknown): boolean {
+    if (!isBrowserCrash(err)) return false;
+    log(`browser crashed (${crashReason(err)}), dropping it`);
+    this.discard(session.context.browser());
+    return true;
+  }
+
+  private usable(s: Session): boolean {
+    const b = s.context.browser();
+    return !!b && b.isConnected() && !this.broken.has(b);
   }
 
   /**
    * Get (or make) the session for this project + role + viewport. `fresh`: throw the old one away (cookies, storage,
    * tab) and start a new one, after anything still running on it has finished. A role still gets its saved login.
+   * A browser that crashed (no new contexts or tabs) is replaced once; the session then says so (`takeRestartNote`).
    */
   async session(opts: SessionOptions, fresh = false): Promise<Session> {
+    try {
+      return await this.openSession(opts, fresh);
+    } catch (err) {
+      if (!isBrowserCrash(err)) throw err;
+      // The crashed browser is dropped by now, so this can't land on it again.
+      const s = await this.openSession(opts, fresh);
+      s.restartedAfter = crashReason(err);
+      return s;
+    }
+  }
+
+  private async openSession(opts: SessionOptions, fresh: boolean): Promise<Session> {
     const full = { role: "guest", engine: "chromium" as Engine, watch: false, ...opts };
     // Root and role stay at index 2 and 3: applyStorageState and closeSessions read them from there.
     const key = [full.engine, full.watch ? "headed" : "headless", full.root, full.role, full.viewport.name, full.stable ? JSON.stringify(full.stable) : ""].join("|");
@@ -175,41 +242,73 @@ export class BrowserPool {
       if (
         !fresh &&
         s &&
+        this.usable(s) &&
         s.opts.baseURL === full.baseURL &&
         sameViewport(s.viewport, full.viewport) &&
         s.opts.storageState === full.storageState &&
         JSON.stringify(s.opts.httpCredentials) === JSON.stringify(full.httpCredentials)
       ) {
+        // Its tab may be gone: a new one needs a working browser.
+        await this.guard(s.context.browser(), () => s.page());
         return s;
       }
-      this.sessions.delete(key);
-      await s?.context.close().catch(() => {});
+      if (this.sessions.get(key) === existing) this.sessions.delete(key);
+      // A crashed browser may never answer, and closing it already takes its contexts along.
+      if (s && this.usable(s)) await s.context.close().catch(() => {});
     }
 
     const p = this.newSession(key, full);
-    p.catch(() => this.sessions.delete(key));
+    p.catch(() => {
+      if (this.sessions.get(key) === p) this.sessions.delete(key);
+    });
     this.sessions.set(key, p);
     return p;
   }
 
   /** A session that isn't kept in the pool (e.g. for logging in). The caller closes its context. */
-  scratchSession(opts: SessionOptions): Promise<Session> {
+  async scratchSession(opts: SessionOptions): Promise<Session> {
     const full = { role: "guest", engine: "chromium" as Engine, watch: false, ...opts };
-    return this.newSession(`scratch|${full.root}|${full.role}`, full);
+    const make = () => this.newSession(`scratch|${full.root}|${full.role}`, full);
+    try {
+      return await make();
+    } catch (err) {
+      if (!isBrowserCrash(err)) throw err;
+      const s = await make();
+      s.restartedAfter = crashReason(err);
+      return s;
+    }
+  }
+
+  /** Run `fn` on `browser`; if it fails because the browser crashed, drop that browser before passing the error on. */
+  private async guard<T>(browser: Browser | null, fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (isBrowserCrash(err)) {
+        log(`browser crashed (${crashReason(err)}), starting a new one`);
+        this.discard(browser);
+      }
+      throw err;
+    }
   }
 
   private async newSession(key: string, full: Session["opts"]): Promise<Session> {
     const browser = await this.browser(full.engine, full.watch);
-    const context = await browser.newContext({
-      ...contextOptionsFor(full.viewport, full.engine),
-      baseURL: full.baseURL,
-      ...(full.storageState && existsSync(full.storageState) ? { storageState: full.storageState } : {}),
-      ...(full.httpCredentials ? { httpCredentials: full.httpCredentials } : {}),
+    return this.guard(browser, async () => {
+      const context = await browser.newContext({
+        ...contextOptionsFor(full.viewport, full.engine),
+        baseURL: full.baseURL,
+        ...(full.storageState && existsSync(full.storageState) ? { storageState: full.storageState } : {}),
+        ...(full.httpCredentials ? { httpCredentials: full.httpCredentials } : {}),
+      });
+      await installDeterminism(context);
+      if (full.stable) await installStable(context, full.stable);
+      await context.tracing.start({ screenshots: true, snapshots: true });
+      const session = new Session(key, context, full);
+      // Open the tab now: a browser that can still make contexts but not tabs is broken too.
+      await session.page();
+      return session;
     });
-    await installDeterminism(context);
-    if (full.stable) await installStable(context, full.stable);
-    await context.tracing.start({ screenshots: true, snapshots: true });
-    return new Session(key, context, full);
   }
 
   /** A role just logged in again: load the new state into its open sessions (all viewports), tabs stay open. */
@@ -238,7 +337,7 @@ export class BrowserPool {
     await this.closeSessions();
     const browsers = [...this.browsers.values()];
     this.browsers.clear();
-    await Promise.all(browsers.map((p) => p.then((b) => b.close()).catch(() => {})));
+    await Promise.all(browsers.map((e) => e.launch.then((b) => b.close()).catch(() => {})));
   }
 }
 

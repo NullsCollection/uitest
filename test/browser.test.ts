@@ -170,6 +170,70 @@ describe("traces", () => {
   });
 });
 
+describe("crashes", () => {
+  // Seen after a long session: the browser process stayed up (no `disconnected`), but every new context and tab
+  // failed with "Target crashed", call after call. Faked here by making the browser's own calls fail like that.
+  const crashed = (what: string) => () => Promise.reject(new Error(`${what}: Target crashed`));
+
+  it("a browser that can't make contexts any more is replaced, and the session says so once", async () => {
+    const a = await session(desktop, { role: "crash-a" });
+    const old = a.context.browser()!;
+    old.newContext = crashed("browser.newContext");
+
+    const b = await session(desktop, { role: "crash-b" });
+    expect(b.context.browser()).not.toBe(old);
+    expect(b.takeRestartNote()).toBe("the browser had crashed (Target crashed), so uitest started a new one. Tabs from earlier calls are gone");
+    expect(b.takeRestartNote()).toBeUndefined();
+
+    // Sessions on the old browser aren't reused either.
+    const a2 = await session(desktop, { role: "crash-a" });
+    expect(a2).not.toBe(a);
+    expect(a2.context.browser()).toBe(b.context.browser());
+    expect((await openPage(await a2.page(), "/")).response?.status()).toBe(200);
+  });
+
+  it("a browser that can still make contexts but not tabs is replaced too", async () => {
+    const a = await session(desktop, { role: "no-tabs" });
+    await (await a.page()).close(); // the next call needs a new tab
+    a.context.newPage = crashed("browserContext.newPage");
+
+    const b = await session(desktop, { role: "no-tabs" });
+    expect(b).not.toBe(a);
+    expect(b.context.browser()).not.toBe(a.context.browser());
+    expect(b.takeRestartNote()).toMatch(/^the browser had crashed \(Target crashed\)/);
+  });
+
+  it("a tab that crashed is replaced on the next call", async () => {
+    const s = await session(desktop, { role: "tab-crash" });
+    const page = await s.page();
+    await openPage(page, "/");
+    const crash = page.waitForEvent("crash", { timeout: 10_000 });
+    void page.goto("chrome://crash").catch(() => {});
+    await crash;
+
+    const next = await s.page();
+    expect(next).not.toBe(page);
+    expect((await openPage(next, "/")).response?.status()).toBe(200);
+  });
+
+  it("an old browser closing later leaves the new browser's sessions alone", async () => {
+    const a = await session(desktop, { role: "old-browser" });
+    const old = a.context.browser()!;
+    // Hold the old browser's close until a session exists on the new one.
+    let release = () => {};
+    const close = old.close.bind(old);
+    old.close = () => new Promise<void>((r) => (release = r)).then(() => close());
+    const gone = new Promise((r) => old.once("disconnected", r));
+    pool.discard(old);
+
+    const b = await session(desktop, { role: "new-browser" });
+    expect(b.context.browser()).not.toBe(old);
+    release();
+    await gone;
+    expect(await session(desktop, { role: "new-browser" })).toBe(b);
+  });
+});
+
 describe("engines", () => {
   it("says how to install a missing browser, with uitest's own Playwright version", async () => {
     const missing = [firefox, chromium].find((b) => !existsSync(b.executablePath()));

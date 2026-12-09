@@ -11,6 +11,7 @@ import { projectSession } from "../src/browser/project-session.js";
 import { stableFor } from "../src/browser/stable.js";
 import { resolveViewport } from "../src/browser/viewports.js";
 import { formatReport } from "../src/check/report.js";
+import { shortUrl } from "../src/check/collect.js";
 import { bounceKind } from "../src/check/problems.js";
 import { checkPage, resolveRoute, type CheckResult } from "../src/check/run.js";
 import { serverLogProblems } from "../src/check/server-log.js";
@@ -122,6 +123,35 @@ describe("static fixture", () => {
 
   it("can run a single viewport, or tablet", async () => {
     expect(await check("static", "/", ["tablet"])).toMatch(/^\/ · OK · tablet /);
+  });
+
+  it("a browser that can't open new tabs (axe needs one) isn't an a11y problem: checked again in a new browser", async () => {
+    const project = await resolveProject({ cwd: join(FIXTURES, "static") });
+    const { app } = await checkPage(project, { route: "/", viewports: ["desktop"] }); // its tab is open now
+    const session = await projectSession(project, app, { role: roleOf(project, "guest"), viewport: resolveViewport(project.config, "desktop") });
+    // Seen after a long session: the page still loaded in the open tab, but every new tab failed.
+    session.context.newPage = () => Promise.reject(new Error("browserContext.newPage: Target crashed"));
+
+    const report = await check("static", "/", ["desktop"]);
+    expect(report).toMatch(/^\/ · OK · desktop /);
+    expect(report).toContain("note: the browser crashed during the check (Target crashed), so uitest started a new one and checked again");
+    expect(report).not.toContain("a11y");
+  });
+});
+
+describe("failed request lines", () => {
+  const origin = "http://localhost:5173";
+  it("drop Vite's live-reload stamp, so a re-fetch is the same failure", () => {
+    expect(shortUrl(`${origin}/src/broken.js?t=1796789452491`, origin)).toBe("/src/broken.js");
+    expect(shortUrl(`${origin}/src/a.js?import&t=1796789452491`, origin)).toBe("/src/a.js?import");
+    expect(shortUrl(`${origin}/x?t=1796789452491&v=2`, origin)).toBe("/x?v=2");
+    expect(shortUrl(`${origin}/x?a=1&t=1796789452491&b=2`, origin)).toBe("/x?a=1&b=2");
+  });
+
+  it("keep a t that isn't a stamp, and other sites' URLs whole", () => {
+    expect(shortUrl(`${origin}/search?t=shoes`, origin)).toBe("/search?t=shoes");
+    expect(shortUrl(`${origin}/page?t=12`, origin)).toBe("/page?t=12");
+    expect(shortUrl("https://cdn.example.com/x.js?t=1796789452491", origin)).toBe("https://cdn.example.com/x.js?t=1796789452491");
   });
 });
 

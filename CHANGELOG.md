@@ -19,3 +19,5 @@ The first public release.
 - **`visual_diff`:** pixel compare with a saved baseline per page, role and viewport.
 - **Personal and work mode:** work mode keeps the config and all saved files in the git folder, so the repo never sees them.
 - **Chromium** installs in the background from `init_project`, and carries on if the call times out.
+- **Browser crashes:** a browser that can't open contexts or tabs any more is replaced, and the report says so.
+  `check_page` checks again in the new browser; steps stop as CRASHED and are never re-run on their own.

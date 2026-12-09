@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import type { Target } from "../config/types.js";
+import { isBrowserCrash } from "../browser/crash.js";
 import { oneLine } from "../check/problems.js";
 import { describeTarget, locate } from "./describe.js";
 
@@ -8,7 +9,8 @@ const MAX_CANDIDATES = 6;
 /** Turn a Playwright action error into one plain sentence about the target. */
 export async function explainActionError(page: Page, target: Target | undefined, err: Error, timeoutMs: number): Promise<string> {
   const msg = err.message ?? String(err);
-  if (!target) return cleanError(msg);
+  // A dead tab has no elements: "no element matches" would send someone hunting for a typo.
+  if (!target || isBrowserCrash(err)) return cleanError(msg);
   const desc = describeTarget(target);
   const { nth, ...anyMatch } = target;
   const count = await locate(page, anyMatch).count().catch(() => -1);

@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Page } from "playwright";
 import { fmtMs, type RunningApp } from "../app/manager.js";
+import { AFTER_CRASH, crashReason, isBrowserCrash } from "../browser/crash.js";
 import { browserPool } from "../browser/pool.js";
 import { openPage } from "../browser/settle.js";
 import { resolveViewport } from "../browser/viewports.js";
@@ -102,6 +103,9 @@ export async function checkSavedLogin(
       const bounced = isLoginPage(page.url(), role, app.url) && !asksForLoginPage(home, role);
       return { ok: !bounced && status !== 401 && status !== 403, home, landed: shortUrl(page.url(), app.url), ms: Date.now() - t, status };
     });
+  } catch (err) {
+    browserPool.handleCrash(session, err); // so the next call gets a working browser
+    throw err;
   } finally {
     await session.context.close().catch(() => {});
   }
@@ -142,7 +146,7 @@ async function doLogin(project: ResolvedProject, app: RunningApp, role: Role, op
   const stepOpts = { baseURL: app.url, timeout, gotoTimeout: gotoTimeout(project, opts), env };
   const t = Date.now();
 
-  type Outcome = { failure?: string[]; landed: string };
+  type Outcome = { failure?: string[]; landed: string; crashed?: boolean };
   try {
     const traced = await session
       .traced(
@@ -150,6 +154,7 @@ async function doLogin(project: ResolvedProject, app: RunningApp, role: Role, op
         async (page): Promise<Outcome> => {
           for (const [i, step] of role.steps.entries()) {
             const out = await runStep(page, step, stepOpts);
+            if (!out.ok && isBrowserCrash(out.error)) throw new Error(out.error);
             if (!out.ok) {
               // The page often says why ("Wrong password", "Cannot reach the server"): show it with the failed step.
               const said = await alertText(page);
@@ -190,15 +195,19 @@ async function doLogin(project: ResolvedProject, app: RunningApp, role: Role, op
         },
         (o) => !!o.failure,
       )
-      .catch((err: Error & { tracePath?: string }) => ({
-        value: { landed: "?", failure: [`login as ${role.name} crashed: ${oneLine(err.message)}`] } as Outcome,
-        tracePath: err.tracePath,
-      }));
+      .catch((err: Error & { tracePath?: string }) => {
+        const crashed = browserPool.handleCrash(session, err);
+        const why = crashed
+          ? `the browser crashed while logging in as ${role.name} (${oneLine(crashReason(err))}). ${AFTER_CRASH}`
+          : `login as ${role.name} crashed: ${oneLine(err.message)}`;
+        return { value: { landed: "?", crashed, failure: [why] } as Outcome, tracePath: err.tracePath };
+      });
 
     const { value } = traced;
     if (value.failure) {
       if (traced.tracePath) value.failure.push(`trace: ${rel(root, traced.tracePath)} (open with: npx playwright show-trace <file>)`);
-      forgetLogin(root, role.name);
+      // A crash says nothing about the login: keep the one that's saved.
+      if (!value.crashed) forgetLogin(root, role.name);
       throw new LoginError(value.failure.join("\n"));
     }
 

@@ -6,6 +6,8 @@ import { asRole } from "../auth/jar.js";
 import { ensureLogin, relogin } from "../auth/login.js";
 import { asksForLoginPage, isLoginPage, needsLogin, roleOf } from "../auth/roles.js";
 import { authStatePath } from "../auth/state.js";
+import { AFTER_CRASH, crashReason } from "../browser/crash.js";
+import { browserPool } from "../browser/pool.js";
 import { carriedOver, projectSession } from "../browser/project-session.js";
 import { openPage } from "../browser/settle.js";
 import { resolveViewport, type NamedViewport } from "../browser/viewports.js";
@@ -139,12 +141,20 @@ export async function checkPage(project: ResolvedProject, opts: CheckOptions): P
   const loginNote = await ensureLogin(project, app, role, { watch: opts.watch });
   const logStart = Date.now();
 
-  const results = await Promise.all(
-    viewports.map(async (viewport): Promise<ViewportResult> => {
+  const checkViewport = async (viewport: NamedViewport, retry = false): Promise<ViewportResult> => {
       const session = await projectSession(project, app, { role, viewport, watch: opts.watch, fresh: opts.fresh, ...(stableContext ? { stable: stableContext } : {}) });
       const carried = await carriedOver(session, role, app.url);
       const r: ViewportResult = { viewport, ms: 0, ...(carried ? { carried } : {}), problems: [], notes: [] };
+      const restarted = session.takeRestartNote();
+      if (restarted) r.notes.push(restarted);
       const isFailure = (x: ViewportResult) => x.problems.length > 0;
+      // The browser crashed (this tab, or it can't open new ones, which axe does): that's not a finding about the page.
+      let crash: string | undefined;
+      const failed = (category: Category, what: string) => (e: Error): Problem[] => {
+        if (!browserPool.handleCrash(session, e)) return [{ category, text: `${what}: ${oneLine(e.message)}` }];
+        crash ??= oneLine(crashReason(e));
+        return [];
+      };
 
       const traced = await session
         .traced(
@@ -170,7 +180,7 @@ export async function checkPage(project: ResolvedProject, opts: CheckOptions): P
                 wwwAuth = opened.response?.headers()["www-authenticate"];
                 return opened.notes;
               } catch (err) {
-                r.problems.push({ category: "page", text: `couldn't load: ${oneLine((err as Error).message)}` });
+                r.problems.push(...failed("page", "couldn't load")(err as Error));
                 return [];
               }
             };
@@ -219,10 +229,10 @@ export async function checkPage(project: ResolvedProject, opts: CheckOptions): P
             const [layout, a11y] = await Promise.all([
               skipPageChecks || opts.layout === false
                 ? []
-                : checkLayout(page, !!viewport.mobile).catch((e: Error) => [{ category: "layout", text: `check failed: ${oneLine(e.message)}` } as Problem]),
+                : checkLayout(page, !!viewport.mobile).catch(failed("layout", "check failed")),
               skipPageChecks || opts.a11y === false
                 ? []
-                : checkA11y(page, { details: opts.a11y === "details" }).catch((e: Error) => [{ category: "a11y", text: `check failed: ${oneLine(e.message)}` } as Problem]),
+                : checkA11y(page, { details: opts.a11y === "details" }).catch(failed("a11y", "check failed")),
             ]);
             const seen = collector.stop();
             // Errors so far? The overlay may still be on its way.
@@ -235,12 +245,12 @@ export async function checkPage(project: ResolvedProject, opts: CheckOptions): P
             if (r.problems.length || opts.screenshot) {
               const dir = join(stateDir(project.root), "screenshots");
               mkdirSync(dir, { recursive: true });
-              r.screenshotPath = join(dir, `${slug(path)}-${viewport.name}.png`);
+              const shotPath = join(dir, `${slug(path)}-${viewport.name}.png`);
               const masks = await findMasks(page, stable?.mask ?? []);
               r.notes.push(...masks.notes);
               r.screenshot = await page
                 .screenshot({
-                  path: r.screenshotPath,
+                  path: shotPath,
                   animations: "disabled",
                   fullPage: !!opts.fullPage,
                   mask: masks.selectors.map((s) => page.locator(s)),
@@ -248,6 +258,8 @@ export async function checkPage(project: ResolvedProject, opts: CheckOptions): P
                   ...(masks.selectors.length ? { style: maskStyle(masks.selectors) } : {}),
                 })
                 .catch(() => undefined);
+              // No picture: no path either, or the report points at an older file.
+              if (r.screenshot) r.screenshotPath = shotPath;
             }
             if (restore) {
               await setStorage(page, app.url, restore).catch(() => r.notes.push("couldn't put the storage keys back, so they're still set in this session"));
@@ -257,13 +269,22 @@ export async function checkPage(project: ResolvedProject, opts: CheckOptions): P
           isFailure,
         )
         .catch((err: Error & { tracePath?: string }) => {
-          r.problems.push({ category: "page", text: `check crashed: ${oneLine(err.message)}` });
+          r.problems.push(...failed("page", "check crashed")(err));
           return { value: r, tracePath: err.tracePath };
         });
       traced.value.tracePath = traced.tracePath;
+      if (crash) {
+        // The crashed browser is dropped by now. A check only reads the page, so checking again in a new one is safe.
+        if (!retry) {
+          const again = await checkViewport(viewport, true);
+          again.notes.unshift(`the browser crashed during the check (${crash}), so uitest started a new one and checked again`);
+          return again;
+        }
+        r.problems.push({ category: "page", text: `the browser crashed again, in a new browser too (${crash}). ${AFTER_CRASH}` });
+      }
       return traced.value;
-    }),
-  );
+  };
+  const results = await Promise.all(viewports.map((viewport) => checkViewport(viewport)));
 
   const serverProblems = app.kind === "process" ? dedupeServerLog(serverLogProblems(app.logs.since(logStart)), results) : [];
   for (const p of [...results.flatMap((x) => x.problems), ...serverProblems]) p.text = shortenPaths(p.text, project.root);
