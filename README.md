@@ -1,9 +1,14 @@
 # uitest
 
-An MCP server that lets your AI assistant test your web app in a real browser.
+[![npm](https://img.shields.io/npm/v/uitest-mcp)](https://www.npmjs.com/package/uitest-mcp)
+[![CI](https://github.com/NullsCollection/uitest/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NullsCollection/uitest/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![MCP](https://img.shields.io/badge/MCP-Compatible-blue)](https://modelcontextprotocol.io)
 
-It can start your app, log in, check pages and click through flows, then get back a short
-text report. You don't have to open a browser or write test scripts.
+> **Your AI tests your web app in a real browser.** uitest is an MCP server: it starts your app, logs in, checks
+> pages and clicks through flows, then sends back a short text report. No browser to open, no test scripts to write.
+
+> 🆕 **0.1.0:** the first public release. See the [changelog](CHANGELOG.md).
 
 It works with Next.js (App Router and Pages Router), Vite and plain static HTML, and with any MCP client:
 Claude Code, Cursor, VS Code and others.
