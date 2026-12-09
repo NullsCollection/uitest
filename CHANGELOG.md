@@ -21,3 +21,5 @@ The first public release.
 - **Chromium** installs in the background from `init_project`, and carries on if the call times out.
 - **Browser crashes:** a browser that can't open contexts or tabs any more is replaced, and the report says so.
   `check_page` checks again in the new browser; steps stop as CRASHED and are never re-run on their own.
+- **Pages that reload themselves:** when a page reloads during the accessibility and layout checks, `check_page` runs them
+  again instead of reporting the reload as a problem.

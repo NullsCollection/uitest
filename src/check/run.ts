@@ -9,7 +9,7 @@ import { authStatePath } from "../auth/state.js";
 import { AFTER_CRASH, crashReason } from "../browser/crash.js";
 import { browserPool } from "../browser/pool.js";
 import { carriedOver, projectSession } from "../browser/project-session.js";
-import { openPage } from "../browser/settle.js";
+import { openPage, settle } from "../browser/settle.js";
 import { resolveViewport, type NamedViewport } from "../browser/viewports.js";
 import { dynamicSegments, routesOf } from "../config/defaults.js";
 import { ConfigError } from "../config/errors.js";
@@ -124,6 +124,9 @@ function mergeStorage(route: StorageValues | undefined, call: StorageValues | un
 /** What a saved test checks. a11y, layout and dev log findings don't go in a spec, so they don't keep a check out of one. */
 const FAILS_A_SAVED_TEST = new Set<Category>(["page", "overlay", "hydration", "uncaught", "console", "network"]);
 
+/** Playwright's errors when the page navigated away under a running `evaluate` (axe, the layout check). */
+const NAVIGATED = /Execution context was destroyed|because of a navigation|Frame was detached/i;
+
 /** Masked areas are painted this colour: loud on purpose, so nobody takes one for part of the page. */
 export const MASK_COLOR = "#ff00ff";
 
@@ -226,14 +229,38 @@ export async function checkPage(project: ResolvedProject, opts: CheckOptions): P
             // After a bounce it's a different page from the one asked for, so skip those checks too.
             const isErrorPage = !!r.status && r.status >= 400;
             const skipPageChecks = isErrorPage || !!bounce;
-            const [layout, a11y] = await Promise.all([
-              skipPageChecks || opts.layout === false
-                ? []
-                : checkLayout(page, !!viewport.mobile).catch(failed("layout", "check failed")),
-              skipPageChecks || opts.a11y === false
-                ? []
-                : checkA11y(page, { details: opts.a11y === "details" }).catch(failed("a11y", "check failed")),
-            ]);
+            // The page can reload or move on by itself while they run (a JS redirect; Vite reloads a page with a build
+            // error when any file changes, even uitest's own screenshot). That's not an a11y or layout finding.
+            let navigated = false;
+            const pageCheck = <T,>(run: () => Promise<T>, category: Category) => (): Promise<T | Problem[]> =>
+              run().catch((e: Error) => {
+                if (!NAVIGATED.test(e.message)) return failed(category, "check failed")(e);
+                navigated = true;
+                return [];
+              });
+            const runChecks = () =>
+              Promise.all([
+                skipPageChecks || opts.layout === false ? [] : pageCheck(() => checkLayout(page, !!viewport.mobile), "layout")(),
+                skipPageChecks || opts.a11y === false ? [] : pageCheck(() => checkA11y(page, { details: opts.a11y === "details" }), "a11y")(),
+              ]);
+            let [layout, a11y] = await runChecks();
+            if (navigated) {
+              navigated = false;
+              await page.waitForLoadState("load").catch(() => {});
+              r.notes.push(...(await settle(page, { networkIdleMs: 3000 }).catch(() => [])));
+              const now = new URL(page.url()).pathname;
+              if (now !== (r.finalPath ?? new URL(path, app.url).pathname)) {
+                r.problems.push({ category: "page", text: `went to ${now} by itself after loading, so a11y and layout were skipped` });
+                [layout, a11y] = [[], []];
+              } else {
+                [layout, a11y] = await runChecks();
+                r.notes.push(
+                  navigated
+                    ? "the page kept reloading during the a11y and layout checks, so they were skipped"
+                    : "the page reloaded by itself during the a11y and layout checks, so they ran again",
+                );
+              }
+            }
             const seen = collector.stop();
             // Errors so far? The overlay may still be on its way.
             const mayHaveOverlay = app.type !== "static" && (seen.length > 0 || isErrorPage);

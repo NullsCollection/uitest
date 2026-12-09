@@ -125,6 +125,12 @@ describe("static fixture", () => {
     expect(await check("static", "/", ["tablet"])).toMatch(/^\/ · OK · tablet /);
   });
 
+  it("a page that reloads itself during the checks isn't an a11y problem: they run again", async () => {
+    const report = await check("static", "/reloads.html", ["desktop"]);
+    expect(report).toMatch(/^\/reloads\.html · OK · desktop /);
+    expect(report).toContain("note: the page reloaded by itself during the a11y and layout checks, so they ran again");
+  });
+
   it("a browser that can't open new tabs (axe needs one) isn't an a11y problem: checked again in a new browser", async () => {
     const project = await resolveProject({ cwd: join(FIXTURES, "static") });
     const { app } = await checkPage(project, { route: "/", viewports: ["desktop"] }); // its tab is open now

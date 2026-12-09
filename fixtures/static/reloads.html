@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reloads · Static fixture</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><nav><a href="/">Home</a> <a href="/about">About</a></nav></header>
+  <main><h1>Reloads</h1><p>Reloads itself once while axe runs, like a Vite page with a build error when a file changes.</p></main>
+  <script>
+    // Once per tab (sessionStorage), so the check run again after the reload gets a steady page.
+    const timer = setInterval(() => {
+      if (window.axe && !sessionStorage.getItem("reloaded")) {
+        clearInterval(timer);
+        sessionStorage.setItem("reloaded", "1");
+        location.reload();
+      }
+    }, 5);
+  </script>
+</body>
+</html>
