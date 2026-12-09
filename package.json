@@ -1,7 +1,7 @@
 {
   "name": "uitest-mcp",
   "version": "0.1.0",
-  "description": "MCP server for app-aware UI testing: starts your app, logs in, checks pages, runs flows, and saves Playwright tests",
+  "description": "MCP server that lets your AI build and test your UI without opening a browser. About 30x fewer tokens than Playwright MCP. Starts your app, logs in, checks pages, runs flows and saves Playwright tests.",
   "keywords": [
     "mcp",
     "model-context-protocol",

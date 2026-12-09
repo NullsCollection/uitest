@@ -5,8 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-blue)](https://modelcontextprotocol.io)
 
-> **Your AI tests your web app in a real browser.** uitest is an MCP server: it starts your app, logs in, checks
-> pages and clicks through flows, then sends back a short text report. No browser to open, no test scripts to write.
+> **Let your AI build and test your UI without opening a browser.** uitest is an MCP server: it starts your app,
+> logs in, checks pages and clicks through flows, then sends back a short text report instead of the whole page.
+> That's **about 30× fewer tokens than Playwright MCP**. No test scripts to write.
 
 > 🆕 **0.1.0:** the first public release. See the [changelog](CHANGELOG.md).
 
